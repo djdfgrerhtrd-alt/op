@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>مولّد كود QR (تنزيل PNG)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0b0b0b;
+      --fg: #f3f3f3;
+      --card: #1b1b1b;
+      --muted: #888;
+      --accent: #2b8a3e;
+    }
+    html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Noto Naskh Arabic UI", Tahoma, Arial, sans-serif; }
+    body { background: #111; color: #eee; }
+    .container { max-width: 840px; margin: 24px auto; padding: 16px; }
+    h1 { margin: 0 0 16px; font-size: 1.5rem; }
+    .card { background: #1a1a1a; border-radius: 12px; padding: 16px; box-shadow: 0 0 0 1px #222 inset; }
+    form { display: grid; gap: 12px; grid-template-columns: 1fr; }
+    label { font-size: 0.95rem; color: #cfcfcf; }
+    input[type="text"], input[type="number"], input[type="datetime-local"] {
+      width: 100%; box-sizing: border-box; padding: 10px 12px; background: #0f0f0f; color: #f1f1f1;
+      border: 1px solid #2a2a2a; border-radius: 8px; outline: none;
+    }
+    input:focus { border-color: #2b8a3e; box-shadow: 0 0 0 3px #2b8a3e33; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    button { appearance: none; border: none; border-radius: 10px; padding: 10px 14px; cursor: pointer; font-weight: 600; }
+    .primary { background: #2b8a3e; color: white; }
+    .ghost { background: #2a2a2a; color: #f3f3f3; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .row { display: grid; gap: 12px; grid-template-columns: 1fr; }
+    .help { color: #bdbdbd; font-size: 0.9rem; margin: 8px 0 0; }
+    .preview { margin-top: 16px; display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+    .qrbox { background: #0f0f0f; border: 1px dashed #303030; border-radius: 12px; display: grid; place-items: center; padding: 16px; min-height: 300px; }
+    #qrcode > img, #qrcode > canvas, #qrcode > svg { image-rendering: pixelated; }
+
+    @media (min-width: 720px) {
+      .row { grid-template-columns: repeat(3, 1fr); }
+      .preview { grid-template-columns: 320px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>مولّد كود QR — تنزيل الصورة بصيغة PNG</h1>
+    <div class="card">
+      <form id="qrForm" autocomplete="on">
+        <div class="row">
+          <div>
+            <label for="name">الحقل الأول — الاسم</label>
+            <input id="name" name="name" type="text" placeholder="اكتب الاسم" required />
+          </div>
+          <div>
+            <label for="num1">الحقل الثاني — رقم</label>
+            <input id="num1" name="num1" type="number" inputmode="numeric" placeholder="مثال: 12345" required />
+          </div>
+          <div>
+            <label for="dt">الحقل الثالث — التاريخ والوقت</label>
+            <input id="dt" name="dt" type="datetime-local" required />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="num2">الحقل الرابع — رقم</label>
+            <input id="num2" name="num2" type="number" inputmode="numeric" placeholder="مثال: 67890" required />
+          </div>
+          <div>
+            <label for="num3">الحقل الخامس — رقم</label>
+            <input id="num3" name="num3" type="number" inputmode="numeric" placeholder="مثال: 99999" required />
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="generateBtn" class="primary">إنشاء كود QR</button>
+          <button type="button" id="downloadBtn" class="ghost" disabled>تنزيل PNG</button>
+        </div>
+        <p class="help">سيتم تضمين البيانات داخل الكود بصيغة JSON كما هي، ويمكن قراءتها لاحقًا عبر أي قارئ QR.</p>
+      </form>
+
+      <div class="preview">
+        <div class="qrbox">
+          <div id="qrcode" aria-label="معاينة كود QR"></div>
+        </div>
+        <div>
+          <h3 style="margin:0 0 8px;">نص البيانات (JSON)</h3>
+          <pre id="jsonPreview" style="white-space:pre-wrap;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:12px;color:#e6e6e6;min-height:80px;"></pre>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- تحميل مكتبة توليد QR بمحاولات متعددة + رسائل واضحة عند الفشل -->
+  <script>
+    const statusEl = document.createElement('div');
+    statusEl.id = 'statusMsg';
+    statusEl.style.cssText = 'margin:10px 0;color:#ffcc66;';
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('qrForm');
+      form.parentElement.insertBefore(statusEl, form.nextSibling);
+    });
+
+    function loadScriptSequential(urls, onSuccess, onFailure) {
+      let i = 0;
+      const tryNext = () => {
+        if (i >= urls.length) { onFailure && onFailure(); return; }
+        const url = urls[i++];
+        const s = document.createElement('script');
+        s.src = url;
+        s.onload = () => onSuccess && onSuccess();
+        s.onerror = () => tryNext();
+        document.head.appendChild(s);
+      };
+      tryNext();
+    }
+
+    const cdnUrls = [
+      'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js',
+      'https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'
+    ];
+
+    let qrLibReady = false;
+    loadScriptSequential(
+      cdnUrls,
+      () => {
+        if (window.QRCode) {
+          qrLibReady = true;
+          statusEl.textContent = '';
+          document.getElementById('generateBtn').disabled = false;
+        } else {
+          statusEl.textContent = 'تم تحميل ملف سكربت لكن الكائن QRCode غير متاح.';
+        }
+      },
+      () => {
+        statusEl.textContent = 'تعذّر تحميل مكتبة QR من الشبكة. تحقق من الاتصال أو اسمح لي بإضافة نسخة محلية.';
+      }
+    );
+
+    // تحويل قيم النموذج إلى حمولة JSON نصية
+    function buildPayload() {
+      const name = document.getElementById('name').value.trim();
+      const num1 = document.getElementById('num1').value.trim();
+      const dt   = document.getElementById('dt').value.trim();
+      const num2 = document.getElementById('num2').value.trim();
+      const num3 = document.getElementById('num3').value.trim();
+      if (!name || !num1 || !dt || !num2 || !num3) throw new Error('يرجى تعبئة جميع الحقول الخمسة.');
+      return JSON.stringify({ name, number1: num1, datetime: dt, number2: num2, number3: num3 });
+    }
+
+    // توليد كود QR داخل الحاوية #qrcode عبر المكتبة المحلية
+    function generateQR(text) {
+      const container = document.getElementById('qrcode');
+      container.innerHTML = '';
+      if (!window.QRCode) throw new Error('مكتبة QR غير محمّلة.');
+      return new QRCode(container, {
+        text,
+        width: 256,
+        height: 256,
+        colorDark: '#000000',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+
+    // توليد بديل عبر خدمة إنترنت (إذا لم تتوفر المكتبة)
+    function generateViaAPI(text) {
+      const container = document.getElementById('qrcode');
+      container.innerHTML = '';
+      const size = 256;
+      const url = 'https://api.qrserver.com/v1/create-qr-code/?size=' + size + 'x' + size + '&data=' + encodeURIComponent(text);
+      const img = document.createElement('img');
+      img.alt = 'كود QR';
+      img.width = size; img.height = size;
+      img.decoding = 'async';
+      img.crossOrigin = 'anonymous'; // لمحاولة السماح بالتنزيل بدون تلوّث Canvas
+      img.src = url;
+      container.appendChild(img);
+      return img;
+    }
+
+    // تجهيز رابط تنزيل الـ PNG
+    function prepareDownload() {
+      const container = document.getElementById('qrcode');
+      const btn = document.getElementById('downloadBtn');
+      setTimeout(() => {
+        const canvas = container.querySelector('canvas');
+        const img = container.querySelector('img');
+        let dataUrl = '';
+        if (canvas && canvas.toDataURL) {
+          dataUrl = canvas.toDataURL('image/png');
+        } else if (img) {
+          // حاول التحويل إلى Canvas، وإن فشل بسبب CORS استخدم تنزيل مباشر
+          try {
+            const temp = document.createElement('canvas');
+            const size = Math.max(img.naturalWidth || 256, img.naturalHeight || 256);
+            temp.width = size; temp.height = size;
+            const ctx = temp.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, size, size);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(img, 0, 0, size, size);
+            dataUrl = temp.toDataURL('image/png');
+          } catch (e) {
+            // في حالة صور من خدمة خارجية قد يمنع CORS التحويل، نوفّر تنزيلًا مباشرًا للرابط
+            dataUrl = img.src; // سيحمّل كصورة PNG مباشرة من الخدمة
+          }
+        }
+        if (dataUrl) {
+          btn.disabled = false;
+          btn.onclick = () => {
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            const ts = new Date().toISOString().slice(0,19).replace(/[.:T]/g,'-');
+            // إن كان dataUrl رابطًا خارجيًا بدون اسم، نحدّد اسمًا افتراضيًا
+            a.download = `qr-${ts}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          };
+        } else {
+          btn.disabled = true;
+          btn.onclick = null;
+          alert('تعذّر تجهيز صورة PNG.');
+        }
+      }, 300);
+    }
+
+    // ربط الأحداث
+    document.addEventListener('DOMContentLoaded', () => {
+      const genBtn = document.getElementById('generateBtn');
+      genBtn.disabled = true; // حتى تُحمّل المكتبة
+      genBtn.addEventListener('click', () => {
+        try {
+          const text = buildPayload();
+          document.getElementById('jsonPreview').textContent = text;
+
+          if (qrLibReady && window.QRCode) {
+            generateQR(text);
+          } else {
+            statusEl.textContent = 'سيتم استخدام طريقة بديلة لتوليد الكود عبر خدمة إنترنت.';
+            generateViaAPI(text);
+          }
+
+          prepareDownload();
+        } catch (err) {
+          alert(err.message || String(err));
+        }
+      });
+    });
+  </script>
+</body>
+</html>
